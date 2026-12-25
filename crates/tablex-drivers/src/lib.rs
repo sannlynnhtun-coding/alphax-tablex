@@ -297,22 +297,72 @@ mod server_tests {
         }
     }
 
+    // An open local port is not evidence that it belongs to our fixture.
+    // Require credentials explicitly rather than guessing the user's sa password.
+    fn sqlserver_fixture_config(get: impl Fn(&str) -> Option<String>) -> Option<ConnectionConfig> {
+        let Some(password) = get("TABLEX_MSSQL_PASSWORD") else {
+            eprintln!("SQL Server fixture not configured; run scripts/test-sqlserver.ps1");
+            return None;
+        };
+        assert!(!password.is_empty(), "TABLEX_MSSQL_PASSWORD must not be empty");
+        let mut config = ConnectionConfig::new("mssql-test", EngineKind::SqlServer);
+        config.host = get("TABLEX_MSSQL_HOST").unwrap_or_else(|| "127.0.0.1".into());
+        config.port = get("TABLEX_MSSQL_PORT")
+            .map(|port| port.parse::<u16>().expect("TABLEX_MSSQL_PORT must be a valid port"))
+            .unwrap_or(1433);
+        assert!(config.port > 0, "TABLEX_MSSQL_PORT must not be zero");
+        config.username = get("TABLEX_MSSQL_USER").unwrap_or_else(|| "sa".into());
+        config.password = password;
+        config.database = get("TABLEX_MSSQL_DB").unwrap_or_else(|| "shop".into());
+        config.encrypt = true;
+        config.trust_server_certificate = true;
+        Some(config)
+    }
+
+    #[test]
+    fn sqlserver_fixture_requires_explicit_credentials() {
+        assert!(sqlserver_fixture_config(|_| None).is_none());
+    }
+
+    #[test]
+    fn sqlserver_fixture_honors_connection_overrides() {
+        let config = sqlserver_fixture_config(|key| {
+            Some(match key {
+                "TABLEX_MSSQL_PASSWORD" => "fixture-password",
+                "TABLEX_MSSQL_HOST" => "fixture-host",
+                "TABLEX_MSSQL_PORT" => "15433",
+                "TABLEX_MSSQL_USER" => "fixture-user",
+                "TABLEX_MSSQL_DB" => "fixture-db",
+                _ => return None,
+            }.into())
+        }).unwrap();
+        assert_eq!(config.host, "fixture-host");
+        assert_eq!(config.port, 15433);
+        assert_eq!(config.username, "fixture-user");
+        assert_eq!(config.database, "fixture-db");
+        assert!(config.encrypt && config.trust_server_certificate);
+    }
+
+    #[test]
+    #[should_panic(expected = "TABLEX_MSSQL_PORT must be a valid port")]
+    fn sqlserver_fixture_rejects_invalid_port() {
+        sqlserver_fixture_config(|key| match key {
+            "TABLEX_MSSQL_PASSWORD" => Some("fixture-password".into()),
+            "TABLEX_MSSQL_PORT" => Some("invalid".into()),
+            _ => None,
+        });
+    }
+
     #[tokio::test]
     async fn sqlserver_formats_login_failed_when_available() {
-        let mut bad = ConnectionConfig::new("ms-bad", EngineKind::SqlServer);
-        bad.host = "127.0.0.1".into();
-        bad.port = 1433;
-        bad.username = "sa".into();
+        let Some(mut bad) = sqlserver_fixture_config(|key| std::env::var(key).ok()) else {
+            return;
+        };
         bad.password = "WrongPassword1".into();
         bad.database = "master".into();
-        bad.encrypt = true;
-        bad.trust_server_certificate = true;
 
         match connect(&bad).await {
             Err(err) => {
-                if !server_up(&err.to_string()) {
-                    return;
-                }
                 let display = format_connect_error(err.to_string());
                 assert!(
                     display.title.contains("Password")
@@ -328,21 +378,11 @@ mod server_tests {
 
     #[tokio::test]
     async fn sqlserver_lists_shop_customers_when_available() {
-        let mut ok = ConnectionConfig::new("ms-ok", EngineKind::SqlServer);
-        ok.host = "127.0.0.1".into();
-        ok.port = 1433;
-        ok.username = "sa".into();
-        ok.password =
-            std::env::var("TABLEX_MSSQL_PASSWORD").unwrap_or_else(|_| "TableX_Passw0rd!".into());
-        ok.database = "shop".into();
-        ok.encrypt = true;
-        ok.trust_server_certificate = true;
-
-        let session = match connect(&ok).await {
-            Ok(session) => session,
-            Err(err) if !server_up(&err.to_string()) => return,
-            Err(err) => panic!("expected sqlserver login to succeed: {err}"),
+        let Some(ok) = sqlserver_fixture_config(|key| std::env::var(key).ok()) else {
+            return;
         };
+        let session = connect(&ok).await.expect("configured SQL Server fixture must connect");
+
         let schemas = session.list_schemas().await.unwrap();
         assert!(schemas.iter().any(|s| s.name == "dbo"));
         let relations = session.list_relations("dbo").await.unwrap();

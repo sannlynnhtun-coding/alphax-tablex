@@ -2,6 +2,33 @@
 
 This guide provides step-by-step test cases for manually verifying TablePlus-parity features, bug fixes, and data workflows in TableX.
 
+## Automated tests with SQL Server
+
+Run `cargo test --workspace --no-fail-fast` for the workspace suite. SQL Server
+integration tests require explicit fixture credentials; a server listening on
+localhost is not assumed to be a TableX test database.
+
+With Docker running and Rust installed, PowerShell can provision an isolated
+SQL Server, seed the `shop.dbo.customers` fixture, run the entire suite, and
+remove the container afterward:
+
+```powershell
+./scripts/test-sqlserver.ps1
+```
+
+The script uses a Docker-assigned localhost port and a generated password. It
+restores the calling process's environment and does not change an existing SQL
+Server instance or login. The SQL Server image needs sufficient Docker memory
+(at least 2 GB). The first run downloads the image if it is not already present.
+
+For a separately managed **test database**, configure `TABLEX_MSSQL_PASSWORD`.
+Optional settings are `TABLEX_MSSQL_HOST` (default `127.0.0.1`),
+`TABLEX_MSSQL_PORT` (`1433`), `TABLEX_MSSQL_USER` (`sa`), and
+`TABLEX_MSSQL_DB` (`shop`). The browsing fixture must contain a populated
+`dbo.customers` table with a `name` column. Import tests create additional test
+tables, so do not point them at a production database. Explicitly configured
+connection failures fail the tests rather than silently skipping them.
+
 ---
 
 ## 1. Staged Row Creation & Inline Cell Editing (Both Empty & Populated Tables)

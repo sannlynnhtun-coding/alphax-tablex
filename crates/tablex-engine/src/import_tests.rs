@@ -1,8 +1,8 @@
 //! Acceptance tests for the streaming import.
 //!
 //! SQLite always runs. Postgres and MySQL run when a local server answers.
-//! SQL Server is skipped when nothing is listening; the dialect SQL is covered
-//! in `tablex-core`'s planner tests.
+//! SQL Server requires explicit TABLEX_MSSQL_PASSWORD fixture configuration.
+//! Its dialect SQL is also covered in `tablex-core`'s planner tests.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -90,19 +90,22 @@ fn try_mysql() -> Option<Live> {
 }
 
 fn try_sqlserver() -> Option<Live> {
-    if !port_open(1433) {
+    let Ok(password) = std::env::var("TABLEX_MSSQL_PASSWORD") else {
         return None;
-    }
+    };
+    assert!(!password.is_empty(), "TABLEX_MSSQL_PASSWORD must not be empty");
     let mut config = ConnectionConfig::new("ms", EngineKind::SqlServer);
-    config.host = "127.0.0.1".into();
-    config.port = 1433;
-    config.username = "sa".into();
-    config.password =
-        std::env::var("TABLEX_MSSQL_PASSWORD").unwrap_or_else(|_| "TableX_Passw0rd!".into());
-    config.database = "shop".into();
+    config.host = std::env::var("TABLEX_MSSQL_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    config.port = std::env::var("TABLEX_MSSQL_PORT")
+        .map(|port| port.parse::<u16>().expect("TABLEX_MSSQL_PORT must be a valid port"))
+        .unwrap_or(1433);
+    assert!(config.port > 0, "TABLEX_MSSQL_PORT must not be zero");
+    config.username = std::env::var("TABLEX_MSSQL_USER").unwrap_or_else(|_| "sa".into());
+    config.password = password;
+    config.database = std::env::var("TABLEX_MSSQL_DB").unwrap_or_else(|_| "shop".into());
     config.encrypt = true;
     config.trust_server_certificate = true;
-    try_open_live(config, "dbo")
+    Some(try_open_live(config, "dbo").expect("configured SQL Server fixture must connect"))
 }
 
 fn open_live(config: ConnectionConfig, schema: &str) -> Live {
@@ -1112,7 +1115,7 @@ fn mysql_truncate_failure_restores_the_original_rows() {
 #[test]
 fn sqlserver_imports_when_the_server_is_up() {
     let Some(live) = try_sqlserver() else {
-        eprintln!("sql server is not listening on 1433; generated SQL is tested in tablex-core");
+        eprintln!("SQL Server fixture not configured; run scripts/test-sqlserver.ps1");
         return;
     };
     let _guard = heavy();
