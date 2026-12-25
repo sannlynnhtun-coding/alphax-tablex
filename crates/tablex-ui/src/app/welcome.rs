@@ -83,25 +83,19 @@ impl TableXApp {
         let mut restore = false;
         let mut demo = false;
         let mut import = false;
-        if widgets::wide_button(ui, Icon::Backup, "Backup database…").clicked() {
-            backup = true;
-        }
-        ui.add_space(theme::SPACE_3);
-        if widgets::wide_button(ui, Icon::Restore, "Restore database…").clicked() {
-            restore = true;
-        }
-        ui.add_space(theme::SPACE_3);
-        if widgets::wide_button(ui, Icon::Plus, "Create connection…").clicked() {
+        if ui.add_sized([width, 36.0], egui::Button::new("New connection").fill(pal.selection)).clicked() {
             create = true;
         }
-        ui.add_space(theme::SPACE_3);
-        if widgets::wide_button(ui, Icon::Import, "Import data…").clicked() {
-            import = true;
-        }
-        ui.add_space(theme::SPACE_3);
-        if widgets::wide_button(ui, Icon::Table, "Open demo database").clicked() {
-            demo = true;
-        }
+        ui.add_space(8.0);
+        if widgets::wide_button(ui, Icon::Table, "Try demo database").clicked() { demo = true; }
+        ui.add_space(16.0);
+        ui.label(widgets::faint("Browse and edit your data", pal));
+        ui.add_space(8.0);
+        ui.menu_button("Database tools", |ui| {
+            if ui.button("Import data…").clicked() { import = true; ui.close(); }
+            if ui.button("Backup selected database…").clicked() { backup = true; ui.close(); }
+            if ui.button("Restore selected database…").clicked() { restore = true; ui.close(); }
+        });
 
         if self.status != "Ready" {
             ui.add_space(16.0);
@@ -157,32 +151,18 @@ impl TableXApp {
 
     fn welcome_list(&mut self, ui: &mut egui::Ui) {
         let pal = theme::palette(ui.visuals().dark_mode);
-        let mut create = false;
-        let mut import = false;
+        let create = false;
+        let import = false;
+        ui.label(egui::RichText::new("Connections").font(theme::semi(22.0)).color(pal.text));
+        ui.add_space(4.0);
+        ui.label(widgets::faint("Choose a database to start browsing", pal));
+        ui.add_space(16.0);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if widgets::icon_button(ui, Icon::Import, "Import", false, 32.0).clicked() {
-                import = true;
-            }
-            if widgets::icon_button(ui, Icon::Plus, "New connection", false, 32.0).clicked() {
-                create = true;
-            }
-            widgets::search_field(ui, &mut self.filter, "Search for connection…", false);
+            widgets::search_field(ui, &mut self.filter, "Find a connection", false);
         });
         ui.add_space(8.0);
-        ui.label(widgets::faint(
-            "Double-click a connection, or select it and press Enter.",
-            pal,
-        ));
-        ui.add_space(6.0);
-        let separator = ui.available_rect_before_wrap();
-        ui.painter().hline(
-            separator.x_range(),
-            separator.top(),
-            egui::Stroke::new(1.0, pal.separator),
-        );
-        ui.add_space(8.0);
-
+        ui.label(widgets::faint("Double-click to connect · Enter opens the selected connection", pal));
+        ui.add_space(12.0);
         let rows = self.connection_rows();
         let mut groups: Vec<(String, Vec<ConnRow>)> = Vec::new();
         for row in rows {

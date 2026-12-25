@@ -153,66 +153,8 @@ impl TableXApp {
         });
         ui.add_space(6.0);
 
-        form_row(ui, label_w, "Name", |ui| {
-            text_line(ui, "form-name", &mut self.form.name, "Connection name", field_w);
-        });
-
-        form_row(ui, label_w, "Status color", |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for color in StatusColor::all() {
-                    let selected = self.form.status_color == color;
-                    let swatch = theme::status_swatch(color);
-                    let (rect, response) =
-                        ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
-                    ui.painter()
-                        .rect_filled(rect, egui::CornerRadius::ZERO, swatch);
-                    if selected {
-                        ui.painter().rect_stroke(
-                            rect,
-                            egui::CornerRadius::ZERO,
-                            egui::Stroke::new(2.0, pal.text),
-                            egui::StrokeKind::Outside,
-                        );
-                    } else if response.hovered() {
-                        ui.painter().rect_stroke(
-                            rect,
-                            egui::CornerRadius::ZERO,
-                            egui::Stroke::new(1.0, pal.text_muted),
-                            egui::StrokeKind::Outside,
-                        );
-                    }
-                    if response.clicked() {
-                        self.form.status_color = color;
-                    }
-                    response.on_hover_text(color.label());
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    egui::ComboBox::from_id_salt("connection-tag")
-                        .selected_text(self.form.environment.label())
-                        .width(118.0)
-                        .show_ui(ui, |ui| {
-                            for environment in Environment::all() {
-                                crate::widgets::combo_select(
-                                    ui,
-                                    &mut self.form.environment,
-                                    environment,
-                                    environment.label(),
-                                );
-                            }
-                        });
-                    ui.label(RichText::new("Tag").color(pal.text_muted).size(12.5));
-                });
-            });
-        });
-
-        form_row(ui, label_w, "Group", |ui| {
-            text_line(ui, "form-group", &mut self.form.group, "Connections", field_w);
-        });
-
         let previous = self.form.engine;
-        form_row(ui, label_w, "Engine", |ui| {
+        form_row(ui, label_w, "Database type", |ui| {
             egui::ComboBox::from_id_salt("connection-engine")
                 .selected_text(self.form.engine.label())
                 .width(field_w)
@@ -362,6 +304,66 @@ impl TableXApp {
             }
         }
 
+        ui.add_space(12.0);
+        ui.label(widgets::faint("Connection details", pal));
+        form_row(ui, label_w, "Name", |ui| {
+            text_line(ui, "form-name", &mut self.form.name, "Connection name", field_w);
+        });
+
+        form_row(ui, label_w, "Status color", |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for color in StatusColor::all() {
+                    let selected = self.form.status_color == color;
+                    let swatch = theme::status_swatch(color);
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+                    ui.painter()
+                        .rect_filled(rect, egui::CornerRadius::ZERO, swatch);
+                    if selected {
+                        ui.painter().rect_stroke(
+                            rect,
+                            egui::CornerRadius::ZERO,
+                            egui::Stroke::new(2.0, pal.text),
+                            egui::StrokeKind::Outside,
+                        );
+                    } else if response.hovered() {
+                        ui.painter().rect_stroke(
+                            rect,
+                            egui::CornerRadius::ZERO,
+                            egui::Stroke::new(1.0, pal.text_muted),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    if response.clicked() {
+                        self.form.status_color = color;
+                    }
+                    response.on_hover_text(color.label());
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    egui::ComboBox::from_id_salt("connection-tag")
+                        .selected_text(self.form.environment.label())
+                        .width(118.0)
+                        .show_ui(ui, |ui| {
+                            for environment in Environment::all() {
+                                crate::widgets::combo_select(
+                                    ui,
+                                    &mut self.form.environment,
+                                    environment,
+                                    environment.label(),
+                                );
+                            }
+                        });
+                    ui.label(RichText::new("Environment").color(pal.text_muted).size(12.5));
+                });
+            });
+        });
+
+        form_row(ui, label_w, "Group", |ui| {
+            text_line(ui, "form-group", &mut self.form.group, "Connections", field_w);
+        });
+
         if self.form.engine.supports_ssh() {
             ui.add_space(4.0);
             form_row(ui, label_w, "SSH", |ui| {
@@ -502,7 +504,7 @@ impl TableXApp {
 
         let busy = self.form.busy;
         ui.horizontal(|ui| {
-            let test = ui.add_enabled(!busy, egui::Button::new("Test Connection"));
+            let test = ui.add_enabled(!busy, egui::Button::new("Test connection"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let connect = ui.add_enabled(!busy, egui::Button::new("Connect"));
