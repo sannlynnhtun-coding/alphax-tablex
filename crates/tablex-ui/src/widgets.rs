@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn panel_toggle_click_is_not_stolen_by_toolbar_drag_chrome() {
         let ctx = Context::default();
-        let mut center = Pos2::ZERO;
+        let center = std::cell::Cell::new(Pos2::ZERO);
         let mut toggled = false;
         let mut chrome_dragged = false;
 
@@ -744,7 +744,7 @@ mod tests {
                     "Toggle right inspector",
                     false,
                 );
-                center = btn.rect.center();
+                center.set(btn.rect.center());
                 if super::toolbar_clicked(&btn) {
                     toggled = true;
                 }
@@ -758,10 +758,10 @@ mod tests {
         };
 
         run_frame(vec![]);
-        let drifted = center + Vec2::new(8.0, 2.0);
-        run_frame(vec![Event::PointerMoved(center)]);
+        let drifted = center.get() + Vec2::new(8.0, 2.0);
+        run_frame(vec![Event::PointerMoved(center.get())]);
         run_frame(vec![Event::PointerButton {
-            pos: center,
+            pos: center.get(),
             button: PointerButton::Primary,
             pressed: true,
             modifiers: egui::Modifiers::default(),

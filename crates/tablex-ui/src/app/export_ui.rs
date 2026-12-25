@@ -1496,6 +1496,10 @@ mod tests {
     #[test]
     fn test_render_export_json_and_excel() {
         let run = ExportRun {
+            connection_id: uuid::Uuid::nil(),
+            total: 0,
+            in_flight: 0,
+            queue: Default::default(),
             engine: EngineKind::Sqlite,
             format: ExportFileKind::Json,
             header: true,

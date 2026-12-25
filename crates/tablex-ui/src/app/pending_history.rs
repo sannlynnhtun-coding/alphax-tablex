@@ -318,6 +318,8 @@ mod tests {
     fn server_up(message: &str) -> bool {
         let lower = message.to_ascii_lowercase();
         !(lower.contains("connection refused")
+            || lower.contains("actively refused")
+            || lower.contains("os error 10061")
             || lower.contains("connect timed out")
             || lower.contains("pool timed out")
             || lower.contains("timed out")
