@@ -3987,17 +3987,12 @@ impl TableXApp {
                 badge_color,
             );
             let text_x = badge_rect.right() + 8.0;
-            let text_color = if *selected {
-                egui::Color32::WHITE
-            } else {
-                pal.text
-            };
             painter.text(
                 egui::pos2(text_x, row.center().y),
                 Align2::LEFT_CENTER,
                 head,
                 theme::mono(12.5),
-                text_color,
+                pal.text,
             );
             if !tail.is_empty() {
                 painter.text(
@@ -4005,11 +4000,7 @@ impl TableXApp {
                     Align2::RIGHT_CENTER,
                     tail,
                     theme::ui(11.5),
-                    if *selected {
-                        egui::Color32::from_white_alpha(200)
-                    } else {
-                        pal.text_muted
-                    },
+                    if *selected { pal.text } else { pal.text_muted },
                 );
             }
             if clicked && hot {
@@ -8390,6 +8381,41 @@ mod tests {
             assert_eq!(actions.len(), if columns_open { 4 } else { 2 });
             for (text, rect) in actions {
                 assert!(rect.bottom() <= header, "{text} covers the grid at {width}×{height}: {rect:?}, grid y={header}");
+            }
+            output.drop_without_applying_deltas();
+        }
+    }
+
+    #[test]
+    fn selected_sql_suggestions_remain_readable_in_both_themes() {
+        fn luminance(color: Color32) -> f32 {
+            let linear = |channel: u8| {
+                let value = f32::from(channel) / 255.0;
+                if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+        }
+        for preference in [tablex_core::ThemePreference::Light, tablex_core::ThemePreference::Dark] {
+            let ctx = egui::Context::default();
+            let mut app = layout_preview_app(&ctx);
+            theme::apply(&ctx, preference);
+            app.complete_items = vec![super::super::complete::Suggestion {
+                label: "account_name · customers".into(), insert: "account_name".into(),
+            }];
+            app.complete_index = 0;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.paint_completion(ui, egui::pos2(20.0, 20.0), 0);
+            });
+            output.textures_delta.clear();
+            let background = luminance(theme::palette(ctx.style_of(ctx.theme()).visuals.dark_mode).selection);
+            for label in ["account_name", "customers"] {
+                let text = output.shapes.iter().find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => Some(text),
+                    _ => None,
+                }).expect("suggestion label is rendered");
+                let foreground = luminance(text.galley.job.sections[0].format.color);
+                let contrast = (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05);
+                assert!(contrast >= 4.5, "{label} has insufficient selected contrast: {contrast}");
             }
             output.drop_without_applying_deltas();
         }
