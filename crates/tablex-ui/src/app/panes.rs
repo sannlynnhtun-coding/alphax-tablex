@@ -284,18 +284,17 @@ impl super::TableXApp {
     }
 
     pub(super) fn close_active_pane(&mut self) {
-        if self.panes.len() <= 1 {
-            return;
-        }
-        let active = self.panes.active();
-        self.panes
-            .close_pane(active, &mut self.tabs, &mut self.active_tab);
-        self.pane_focus_after = Some(self.panes.active());
-        self.push_toast("Closed split pane.");
+        self.close_pane_at(self.panes.active());
     }
 
     pub(super) fn close_pane_at(&mut self, index: usize) {
         if self.panes.len() <= 1 {
+            return;
+        }
+        self.panes.focus(index, &mut self.tabs, &mut self.active_tab);
+        self.flush_grid_edit();
+        if let Some(tab) = self.tabs.iter().position(super::tab_has_staged_edits) {
+            self.guard_edit_action(tab, super::edit_safety::EditAction::ClosePane(index));
             return;
         }
         self.panes

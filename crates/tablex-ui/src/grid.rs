@@ -3444,10 +3444,11 @@ mod tests {
             foreign_key: None,
         }];
         let widths = vec![120.0_f32];
-        // Row 4 (index 3) sits at y = 24 + 3*24 = 96, center 108.
-        let first = egui::pos2(40.0, 108.0);
+        // Follow the data density tokens instead of a fixed 24pt row.
+        let row_center = theme::HEADER_H + 3.5 * theme::ROW_H;
+        let first = egui::pos2(40.0, row_center);
         // 12px away: outside egui's 6px double-click distance, inside the cell.
-        let drifted = egui::pos2(52.0, 110.0);
+        let drifted = egui::pos2(52.0, row_center + 2.0);
         let selected = Rc::new(RefCell::new(Vec::new()));
         let selected_paint = Rc::clone(&selected);
         let mut paint = move |ui: &mut egui::Ui| {

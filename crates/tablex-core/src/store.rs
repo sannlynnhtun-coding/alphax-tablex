@@ -120,8 +120,8 @@ struct StoreFile {
     /// Right inspector starts hidden.
     #[serde(default)]
     show_inspector: bool,
-    /// Statement log under the table footer. Default on for older files.
-    #[serde(default = "default_true")]
+    /// Optional statement log; hidden until requested.
+    #[serde(default)]
     show_log: bool,
     /// Toolbar button ids. Empty means the built-in layout.
     #[serde(default)]
@@ -177,7 +177,7 @@ impl ConnectionStore {
                 show_system_schemas: false,
                 show_sidebar: true,
                 show_inspector: false,
-                show_log: true,
+                show_log: false,
                 toolbar_items: Vec::new(),
                 workspaces: Vec::new(),
                 view_encoding: String::new(),
@@ -217,7 +217,7 @@ impl ConnectionStore {
             show_system_schemas: false,
             show_sidebar: true,
             show_inspector: false,
-            show_log: true,
+            show_log: false,
             toolbar_items: Vec::new(),
             workspaces: Vec::new(),
             view_encoding: String::new(),
@@ -487,7 +487,7 @@ mod tests {
         let legacy_store = ConnectionStore::load(&legacy_path).unwrap();
         assert!(legacy_store.last_schema(id).is_none());
         assert!(!legacy_store.show_system_schemas());
-        assert_eq!(legacy_store.chrome(), (true, false, true));
+        assert_eq!(legacy_store.chrome(), (true, false, false));
         assert!(legacy_store.toolbar_items().is_empty());
         assert!(legacy_store.workspaces().is_empty());
         assert!(legacy_store.view_encoding().is_empty());

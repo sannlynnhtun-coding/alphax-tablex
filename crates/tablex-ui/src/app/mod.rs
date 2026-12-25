@@ -18,6 +18,7 @@ mod complete;
 mod diagram;
 mod e2e;
 mod edit_actions;
+mod edit_safety;
 mod encoding;
 mod export_ui;
 mod files;
@@ -70,6 +71,10 @@ pub struct TableXApp {
     form: FormState,
     confirm_delete: Option<Uuid>,
     demo_pending: Option<Uuid>,
+    review_changes: Option<u64>,
+    edit_guard: Option<edit_safety::EditGuard>,
+    loaded_table_views: HashMap<u64, edit_safety::TableViewState>,
+    allow_close: bool,
     status: String,
     screen: Screen,
     sidebar_tab: SidebarTab,
@@ -820,6 +825,10 @@ impl TableXApp {
             form: FormState::for_new(EngineKind::Postgres),
             confirm_delete: None,
             demo_pending: None,
+            review_changes: None,
+            edit_guard: None,
+            loaded_table_views: HashMap::new(),
+            allow_close: false,
             status,
             screen: Screen::Welcome,
             sidebar_tab: SidebarTab::Items,
@@ -1025,6 +1034,10 @@ impl TableXApp {
             form: FormState::for_new(tablex_core::EngineKind::Postgres),
             confirm_delete: None,
             demo_pending: None,
+            review_changes: None,
+            edit_guard: None,
+            loaded_table_views: HashMap::new(),
+            allow_close: false,
             status: "Ready".to_string(),
             screen: Screen::Welcome,
             sidebar_tab: SidebarTab::Items,
@@ -1747,8 +1760,8 @@ impl TableXApp {
                                             });
                                         self.tabs[index].restore_held = true;
                                     }
-                                    self.status = "Committed.".into();
-                                    self.push_toast("Committed.");
+                                    self.status = "Changes applied".into();
+                                    self.push_toast("Changes applied");
                                     let conn_id = self.tabs[index].connection_id;
                                     let schema_name = self.tabs[index].schema.clone();
                                     self.reload_table(index);
@@ -1895,6 +1908,7 @@ impl TableXApp {
                         self.commit_failed = true;
                         self.commit_requests.retain(|_, id| *id != tab_id);
                         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                            tab.error = Some(format!("Changes were not fully applied. Review the error before retrying: {message}"));
                             tab.log.push(ConsoleEntry {
                                 at: timestamp_now(),
                                 sql: format!("-- {message}"),
@@ -2475,6 +2489,9 @@ impl TableXApp {
     }
 
     fn disconnect_id(&mut self, id: Uuid) {
+        if let Some(index) = self.dirty_tab(Some(id)) {
+            if self.guard_edit_action(index, edit_safety::EditAction::Disconnect(id)) { return; }
+        }
         self.engine.disconnect(id);
         self.request_tick();
     }
@@ -2597,10 +2614,10 @@ impl TableXApp {
                     && tab.table == table
             }) {
                 self.active_tab = index;
-                if mode != TableMode::Data {
+                if mode != TableMode::Data && mode != self.tabs[index].mode {
                     self.tabs[index].mode = mode;
+                    self.reload_table(index);
                 }
-                self.reload_table(index);
                 return;
             }
         }
@@ -2831,6 +2848,15 @@ impl TableXApp {
     }
 
     fn reload_table(&mut self, index: usize) {
+        self.flush_grid_edit();
+        if let Some(tab) = self.tabs.get(index) {
+            let desired = edit_safety::TableViewState::capture(tab);
+            // Commit reconciliation may retain intentionally skipped Redis edits.
+            if !tab.restore_held && self.guard_edit_action(index, edit_safety::EditAction::Reload(desired)) { return; }
+        }
+        if let Some(tab) = self.tabs.get(index) {
+            self.loaded_table_views.insert(tab.id, edit_safety::TableViewState::capture(tab));
+        }
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
@@ -3361,7 +3387,9 @@ impl TableXApp {
         if index >= self.tabs.len() {
             return;
         }
+        if self.guard_edit_action(index, edit_safety::EditAction::CloseTab) { return; }
         let id = self.tabs[index].id;
+        self.loaded_table_views.remove(&id);
         self.selected_rows.remove(&id);
         self.selection_anchor.remove(&id);
         if self.grid_edit.as_ref().is_some_and(|e| e.tab_id == id) {
@@ -3398,6 +3426,7 @@ impl TableXApp {
             idx -= 1;
             if idx != keep {
                 self.close_tab(idx);
+                if self.edit_guard.is_some() { break; }
             }
         }
     }
@@ -3406,6 +3435,7 @@ impl TableXApp {
         while self.tabs.len() > index + 1 {
             let last = self.tabs.len() - 1;
             self.close_tab(last);
+            if self.edit_guard.is_some() { break; }
         }
     }
 
@@ -3413,6 +3443,7 @@ impl TableXApp {
         while !self.tabs.is_empty() {
             let last = self.tabs.len() - 1;
             self.close_tab(last);
+            if self.edit_guard.is_some() { break; }
         }
     }
 
@@ -3980,6 +4011,10 @@ impl TableXApp {
             self.push_toast("Read-only is on. This statement was not run.");
             return;
         }
+        if self.saving_tab(self.tabs[index].id) || self.tabs[index].loading {
+            self.push_toast("Wait for the current database operation to finish");
+            return;
+        }
         let Some(result) = self.tabs[index].result.clone() else {
             return;
         };
@@ -3987,6 +4022,11 @@ impl TableXApp {
             return;
         };
         let base = result.rows.len();
+        let sql = self.tabs[index].connection_id.and_then(|id| self.store.get(id)).is_some_and(|config| config.engine.is_sql());
+        if sql && self.tabs[index].pk_known && self.tabs[index].pk_columns.is_empty() && rows.iter().any(|row| *row < base) {
+            self.push_toast("A primary key is required to update existing rows");
+            return;
+        }
         let rows_before = pending_history::capture_rows(
             &self.tabs[index].pending_deletes,
             &self.tabs[index].pending_inserts,
@@ -4321,6 +4361,8 @@ impl TableXApp {
 
     pub(super) fn is_modal_open(&self) -> bool {
         self.show_form
+            || self.edit_guard.is_some()
+            || self.review_changes.is_some()
             || self.confirm_delete.is_some()
             || self.settings_open
             || self.save_as_open
@@ -4376,6 +4418,7 @@ impl eframe::App for TableXApp {
         }
         self.paint_drop_overlay(ui);
         self.overlays();
+        self.show_edit_safety();
         self.apply_modal_enter(modal_enter);
         self.dismiss_blocked_context_menus();
         self.apply_deferred_history();

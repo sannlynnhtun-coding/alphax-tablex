@@ -76,6 +76,9 @@ impl TableXApp {
     }
 
     pub(super) fn create_workspace(&mut self, name: String) {
+        if let Some(index) = self.dirty_tab(None) {
+            if self.guard_edit_action(index, super::edit_safety::EditAction::CreateWorkspace(name.clone())) { return; }
+        }
         if self.workspace_id.is_none() {
             self.workspace_id = Some(Uuid::new_v4());
             if self.workspace_name.is_empty() {
@@ -189,10 +192,14 @@ impl TableXApp {
             self.selection_anchor.remove(&tab.id);
         }
         self.active_tab = 0;
+        self.loaded_table_views.clear();
         self.tabs.clear();
     }
 
-    fn begin_restore(&mut self, saved: SavedWorkspace) {
+    pub(super) fn begin_restore(&mut self, saved: SavedWorkspace) {
+        if let Some(index) = self.dirty_tab(None) {
+            if self.guard_edit_action(index, super::edit_safety::EditAction::RestoreWorkspace(saved.clone())) { return; }
+        }
         let needed: Vec<Uuid> = saved
             .panes
             .iter()
