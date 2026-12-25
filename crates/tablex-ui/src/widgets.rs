@@ -706,8 +706,22 @@ mod tests {
 
         let mut settled = screen();
         settled.time = Some(2.0);
-        let mut tooltip_open = false;
         let full = ctx.run_ui(settled, |ui| {
+            let _ = super::toolbar_icon(
+                ui,
+                crate::icons::Icon::Database,
+                "See all databases & schemas",
+                false,
+            );
+        });
+        full.drop_without_applying_deltas();
+
+        // egui reports whether a tooltip was open in the previous frame.
+        // The settled frame above opens it; this frame observes and paints it.
+        let mut visible = screen();
+        visible.time = Some(2.1);
+        let mut tooltip_open = false;
+        let full = ctx.run_ui(visible, |ui| {
             let r = super::toolbar_icon(
                 ui,
                 crate::icons::Icon::Database,
@@ -716,9 +730,19 @@ mod tests {
             );
             tooltip_open = r.is_tooltip_open();
         });
-        full.drop_without_applying_deltas();
-
+        fn has_description(shape: &egui::Shape) -> bool {
+            match shape {
+                egui::Shape::Text(text) => text.galley.text() == "See all databases & schemas",
+                egui::Shape::Vec(shapes) => shapes.iter().any(has_description),
+                _ => false,
+            }
+        }
         assert!(tooltip_open, "toolbar icon should show its hover tooltip");
+        assert!(
+            full.shapes.iter().any(|shape| has_description(&shape.shape)),
+            "the tooltip should render its description"
+        );
+        full.drop_without_applying_deltas();
     }
 
     #[test]
