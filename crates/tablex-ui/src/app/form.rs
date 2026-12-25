@@ -59,7 +59,11 @@ impl TableXApp {
                     // Hard cap so children cannot report a larger desired width.
                     ui.set_width(CONNECTION_DIALOG_WIDTH - 16.0);
                     ui.set_max_width(CONNECTION_DIALOG_WIDTH - 16.0);
-                    self.form_contents(ui);
+                    egui::ScrollArea::vertical()
+                        .id_salt("connection-form-fields")
+                        .max_height((ctx.content_rect().height() - 100.0).max(160.0))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| self.form_contents(ui));
                 });
             if let Some(response) = response {
                 layout_trace(

@@ -2084,20 +2084,14 @@ impl TableXApp {
                         };
                         let ty_w = 72.0;
                         let name_w = (ui.available_width() - ty_w).max(40.0);
-                        ui.add_sized(
-                            [name_w, 18.0],
-                            egui::Label::new(
-                                egui::RichText::new(&field.name).color(pal.text).size(12.0),
-                            )
-                            .truncate(),
-                        );
-                        ui.add_sized(
-                            [ty_w, 18.0],
-                            egui::Label::new(
-                                egui::RichText::new(ty).color(pal.text_faint).size(11.0),
-                            )
-                            .truncate(),
-                        );
+                        ui.allocate_ui_with_layout(egui::vec2(name_w, 18.0), Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.set_min_width(name_w);
+                            ui.add(egui::Label::new(egui::RichText::new(&field.name).color(pal.text).size(12.0)).truncate());
+                        });
+                        ui.allocate_ui_with_layout(egui::vec2(ty_w, 18.0), Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.set_min_width(ty_w);
+                            ui.add(egui::Label::new(egui::RichText::new(ty).color(pal.text_faint).size(11.0)).truncate());
+                        });
                     });
                     let before = field.draft.clone();
                     ui.horizontal(|ui| {
@@ -4097,14 +4091,14 @@ impl TableXApp {
         let footer_h = 36.0;
         let changes_h = if dirty_count > 0 || saving { if avail.width() < 520.0 { 80.0 } else { 48.0 } } else { 0.0 };
         let missing_key = mode == TableMode::Data && allow_structure && self.tabs[index].pk_known && self.tabs[index].pk_columns.is_empty();
-        let header_h = if avail.width() < 660.0 { 112.0 } else { 80.0 } + if missing_key { 24.0 } else { 0.0 };
+        let header_h = if avail.width() < 420.0 { 112.0 } else { 80.0 } + if missing_key { 24.0 } else { 0.0 };
         let quick_find_h = if quick_find_open { 36.0 } else { 0.0 };
         let active_filters = self.tabs[index].applied_filters.clone();
         let applied_h = if active_filters.is_empty() { 0.0 } else { 36.0 };
         // Panels scroll within the available space, leaving room for the grid.
         let panel_budget = (avail.height() - header_h - footer_h - changes_h - 100.0).max(0.0);
-        let filters_h = if filters_open { filter_panel_height(filters.len()).min(panel_budget * 0.55) } else { 0.0 };
-        let columns_h = if columns_open { (68.0 + known.len().max(1) as f32 * 24.0).clamp(112.0, 230.0).min(panel_budget * 0.45) } else { 0.0 };
+        let filters_h = if filters_open { filter_panel_height(filters.len()).min(panel_budget * if columns_open { 0.55 } else { 1.0 }) } else { 0.0 };
+        let columns_h = if columns_open { (68.0 + known.len().max(1) as f32 * 24.0).clamp(112.0, 230.0).min(panel_budget * if filters_open { 0.45 } else { 1.0 }) } else { 0.0 };
         let banner_h = if error.is_some() { 40.0 } else { 0.0 };
         let header = Rect::from_min_size(avail.min, egui::vec2(avail.width(), header_h));
         let filters_top = header.bottom() + applied_h;
@@ -4337,8 +4331,9 @@ impl TableXApp {
         let mut clear_columns = false;
         let mut apply_columns = false;
         if columns_open {
-            let mut panel =
-                ui.new_child(UiBuilder::new().max_rect(columns_rect.shrink2(egui::vec2(8.0, 4.0))));
+            let (body_rect, actions_rect) = option_panel_regions(columns_rect, egui::vec2(8.0, 4.0));
+            let mut panel = ui.new_child(UiBuilder::new().max_rect(body_rect));
+            panel.shrink_clip_rect(body_rect);
             panel.painter().hline(
                 columns_rect.x_range(),
                 columns_rect.top(),
@@ -4354,7 +4349,7 @@ impl TableXApp {
             let mut move_col = None;
             ScrollArea::vertical()
                 .id_salt(("columns-panel", self.panes.active_id(), tab_id))
-                .max_height((columns_h - 64.0).max(36.0))
+                .max_height((body_rect.height() - 24.0).max(0.0))
                 .auto_shrink([false, false])
                 .show(&mut panel, |ui| {
                     for (i, name) in known.iter().enumerate() {
@@ -4401,7 +4396,9 @@ impl TableXApp {
                     }
                 }
             }
-            panel.horizontal(|ui| {
+            let mut actions_ui = ui.new_child(UiBuilder::new().max_rect(actions_rect));
+            actions_ui.shrink_clip_rect(actions_rect);
+            actions_ui.horizontal(|ui| {
                 if footer_button(ui, "Clear", false).clicked() {
                     clear_columns = true;
                 }
@@ -4416,20 +4413,16 @@ impl TableXApp {
         let mut add_filter = None;
         let mut remove_filter = None;
         if filters_open {
-            let mut panel = ui.new_child(
-                UiBuilder::new().max_rect(
-                    filters_rect.shrink2(egui::vec2(FILTER_PANEL_PAD_X, FILTER_PANEL_PAD_Y)),
-                ),
-            );
+            let (body_rect, actions_rect) = option_panel_regions(filters_rect, egui::vec2(FILTER_PANEL_PAD_X, FILTER_PANEL_PAD_Y));
+            let mut panel = ui.new_child(UiBuilder::new().max_rect(body_rect));
+            panel.shrink_clip_rect(body_rect);
             panel.spacing_mut().item_spacing = egui::vec2(8.0, FILTER_ACTIONS_GAP);
             panel.painter().hline(
                 filters_rect.x_range(),
                 filters_rect.top(),
                 Stroke::new(1.0, pal.separator),
             );
-            let scroll_max_h = (filters_h
-                - (FILTER_PANEL_PAD_Y * 2.0 + FILTER_ACTIONS_GAP + FILTER_ACTIONS_H))
-                .max(FILTER_ROW_H);
+            let scroll_max_h = body_rect.height();
             ScrollArea::vertical()
                 .id_salt(("filters-panel", self.panes.active_id(), tab_id))
                 .max_height(scroll_max_h)
@@ -4519,7 +4512,9 @@ impl TableXApp {
                         );
                     }
                 });
-            panel.horizontal(|ui| {
+            let mut actions_ui = ui.new_child(UiBuilder::new().max_rect(actions_rect));
+            actions_ui.shrink_clip_rect(actions_rect);
+            actions_ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if footer_button(ui, "Apply", true).clicked() {
                     apply_filters = true;
@@ -4624,8 +4619,8 @@ impl TableXApp {
             footer_ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_enabled_ui(!loading && !saving, |ui| {
-                        if ui.add_enabled(can_next, egui::Button::new(if avail.width() < 600.0 { "→" } else { "Next →" })).clicked() { page_delta = 1; }
-                        if ui.add_enabled(can_prev, egui::Button::new(if avail.width() < 600.0 { "←" } else { "← Previous" })).clicked() { page_delta = -1; }
+                        if ui.add_enabled(can_next, egui::Button::new(if avail.width() < 600.0 { "→" } else { "Next →" })).on_hover_text("Next page").clicked() { page_delta = 1; }
+                        if ui.add_enabled(can_prev, egui::Button::new(if avail.width() < 600.0 { "←" } else { "← Previous" })).on_hover_text("Previous page").clicked() { page_delta = -1; }
                         let mut next_limit = limit;
                         egui::ComboBox::from_id_salt(("page-size", self.panes.active_id(), tab_id))
                             .selected_text(format!("{limit} / page")).width(104.0).show_ui(ui, |ui| {
@@ -6779,6 +6774,17 @@ const FILTER_ACTIONS_GAP: f32 = 12.0;
 const FILTER_ACTIONS_H: f32 = 28.0;
 const FILTER_PANEL_MAX_H: f32 = 240.0;
 
+fn option_panel_regions(rect: Rect, padding: egui::Vec2) -> (Rect, Rect) {
+    let padding = egui::vec2(padding.x.min(rect.width().max(0.0) / 4.0), padding.y.min(rect.height().max(0.0) / 4.0));
+    let content = rect.shrink2(padding);
+    let actions_top = (content.bottom() - FILTER_ACTIONS_H).max(content.top());
+    let body_bottom = (actions_top - FILTER_ACTIONS_GAP).max(content.top());
+    (
+        Rect::from_min_max(content.min, egui::pos2(content.right(), body_bottom)),
+        Rect::from_min_max(egui::pos2(content.left(), actions_top), content.max),
+    )
+}
+
 fn filter_panel_height(row_count: usize) -> f32 {
     let rows = row_count.max(1) as f32;
     let rows_h = rows * FILTER_ROW_H + (rows - 1.0) * FILTER_ROW_GAP;
@@ -8344,6 +8350,65 @@ mod tests {
             menu.x < 24.0,
             "schema menu item was not left-aligned: {menu:?}"
         );
+    }
+
+    fn layout_preview_app(ctx: &egui::Context) -> TableXApp {
+        theme::install_fonts(ctx);
+        let mut app = TableXApp::for_test(ctx.clone());
+        let config = ConnectionConfig::new("Preview", EngineKind::Sqlite);
+        let id = config.id;
+        app.store.upsert(config);
+        app.new_query();
+        let tab = &mut app.tabs[0];
+        tab.kind = TabKind::Table;
+        tab.connection_id = Some(id);
+        tab.pk_known = true;
+        tab.pk_columns = vec!["account_name".into()];
+        tab.known_columns = vec!["account_name".into()];
+        tab.result = Some(tablex_core::ResultSet {
+            columns: vec![tablex_core::ColumnInfo { name: "account_name".into(), type_name: "TEXT".into() }],
+            rows: vec![vec![CellValue::Text("Preview value".into())]], truncated: false,
+        });
+        app
+    }
+
+    #[test]
+    fn compact_option_actions_do_not_cover_the_grid() {
+        for (width, height, columns_open) in [(360.0, 300.0, false), (512.0, 360.0, false), (512.0, 360.0, true), (960.0, 420.0, true)] {
+            let ctx = egui::Context::default();
+            let mut app = layout_preview_app(&ctx);
+            app.tabs[0].filters_open = true;
+            app.tabs[0].columns_open = columns_open;
+            app.tabs[0].filters = (0..8).map(|_| RowFilter::new("account_name")).collect();
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))), ..Default::default() };
+            let mut output = ctx.run_ui(raw, |ui| app.table_view(ui, 0));
+            output.textures_delta.clear();
+            let labels = visible_footer_labels(&output.shapes);
+            let header = labels.iter().filter(|(text, _)| text == "account_name").map(|(_, rect)| rect.top()).fold(f32::NEG_INFINITY, f32::max);
+            let actions: Vec<_> = labels.iter().filter(|(text, _)| text == "Apply" || text == "Clear").collect();
+            assert!(header.is_finite(), "expected a visible grid header");
+            assert_eq!(actions.len(), if columns_open { 4 } else { 2 });
+            for (text, rect) in actions {
+                assert!(rect.bottom() <= header, "{text} covers the grid at {width}×{height}: {rect:?}, grid y={header}");
+            }
+            output.drop_without_applying_deltas();
+        }
+    }
+
+    #[test]
+    fn row_detail_names_align_with_their_values() {
+        let ctx = egui::Context::default();
+        let mut app = layout_preview_app(&ctx);
+        app.selected_rows.insert(app.tabs[0].id, vec![0]);
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(280.0, 500.0))), ..Default::default() };
+        let mut output = ctx.run_ui(raw, |ui| app.inspector(ui));
+        output.textures_delta.clear();
+        let name = text_origin_containing(&output.shapes, "account_name").expect("field name");
+        let value = text_origin_containing(&output.shapes, "Preview value").expect("field value");
+        let field_type = text_origin_containing(&output.shapes, "TEXT").expect("field type");
+        assert!((name.x - value.x).abs() < 12.0, "field name {name:?} is not aligned with value {value:?}");
+        assert!(field_type.x > 220.0, "field type {field_type:?} is not aligned to the right edge");
+        output.drop_without_applying_deltas();
     }
 
     #[test]
